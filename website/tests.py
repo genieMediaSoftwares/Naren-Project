@@ -39,9 +39,9 @@ def _parse_12h_minutes(time_str: str) -> int:
 
 class AppointmentSlotDefinitionTests(TestCase):
     def test_slots_are_chronological_30min_intervals_within_clinic_hours(self):
-        self.assertEqual(len(APPOINTMENT_TIME_SLOTS), 24)
-        self.assertEqual(APPOINTMENT_TIME_SLOTS[0], "8:00 AM - 8:30 AM")
-        self.assertEqual(APPOINTMENT_TIME_SLOTS[-1], "7:30 PM - 8:00 PM")
+        self.assertEqual(len(APPOINTMENT_TIME_SLOTS), 19)
+        self.assertEqual(APPOINTMENT_TIME_SLOTS[0], "10:00 AM - 10:30 AM")
+        self.assertEqual(APPOINTMENT_TIME_SLOTS[-1], "7:00 PM - 7:30 PM")
 
         prev_end = None
         for label, spec_start, spec_end in APPOINTMENT_SLOT_SPECS:
@@ -77,10 +77,6 @@ class AppointmentSlotDefinitionTests(TestCase):
         self.assertEqual(
             past,
             [
-                "8:00 AM - 8:30 AM",
-                "8:30 AM - 9:00 AM",
-                "9:00 AM - 9:30 AM",
-                "9:30 AM - 10:00 AM",
                 "10:00 AM - 10:30 AM",
                 "10:30 AM - 11:00 AM",
                 "11:00 AM - 11:30 AM",
@@ -168,7 +164,7 @@ class PatientBookingFlowTests(TestCase):
         rendered_slots = re.findall(
             r'<option\s+value="([^"]+)"[^>]*>([^<]+)</option>', html
         )
-        self.assertEqual(len(rendered_slots), 24)
+        self.assertEqual(len(rendered_slots), 19)
         self.assertEqual([val for val, _ in rendered_slots], list(APPOINTMENT_TIME_SLOTS))
         self.assertEqual([lbl for _, lbl in rendered_slots], list(APPOINTMENT_TIME_SLOTS))
         for legacy in LEGACY_SLOT_ALIASES:
@@ -203,7 +199,7 @@ class PatientBookingFlowTests(TestCase):
             sunday_data = sunday_resp.json()
             self.assertTrue(sunday_data["is_closed"])
             self.assertIn("Sunday", sunday_data["closed_reason"])
-            self.assertEqual(len(sunday_data["unavailable_slots"]), 24)
+            self.assertEqual(len(sunday_data["unavailable_slots"]), 19)
 
             past_resp = self.client.get(reverse("booked_slots_api"), {"date": "2026-11-11"})
             self.assertEqual(past_resp.status_code, 200)
@@ -214,10 +210,6 @@ class PatientBookingFlowTests(TestCase):
             self.assertEqual(
                 today_data["past_slots"],
                 [
-                    "8:00 AM - 8:30 AM",
-                    "8:30 AM - 9:00 AM",
-                    "9:00 AM - 9:30 AM",
-                    "9:30 AM - 10:00 AM",
                     "10:00 AM - 10:30 AM",
                     "10:30 AM - 11:00 AM",
                     "11:00 AM - 11:30 AM",
@@ -295,10 +287,18 @@ class PatientBookingFlowTests(TestCase):
 
     @patch("requests.sessions.Session.request")
     @patch("website.views.send_mail")
-    def test_restored_morning_and_closing_slots_book_and_block_duplicates(
+    def test_boundary_slots_book_and_removed_slots_are_rejected(
         self, mock_send_mail, mock_network
     ):
-        target_slots = (
+        # The first and last bookable slots after narrowing the window to
+        # 10:00 AM - 7:30 PM must book and then block duplicates.
+        bookable_slots = (
+            "10:00 AM - 10:30 AM",
+            "7:00 PM - 7:30 PM",
+        )
+        # Slots removed from the booking window must never be accepted, even
+        # before clinic opening when no past-slot cutoff would apply.
+        removed_slots = (
             "8:00 AM - 8:30 AM",
             "8:30 AM - 9:00 AM",
             "9:00 AM - 9:30 AM",
@@ -307,8 +307,8 @@ class PatientBookingFlowTests(TestCase):
         )
         early_now = datetime(2026, 11, 12, 7, 45, tzinfo=CLINIC_TZ)
         with patch("website.views.get_clinic_now", return_value=early_now):
-            for idx, slot in enumerate(target_slots):
-                with self.subTest(slot=slot):
+            for idx, slot in enumerate(bookable_slots):
+                with self.subTest(bookable=slot):
                     resp = self.client.post(
                         reverse("patient_info"),
                         self._valid_post_payload(
@@ -330,9 +330,21 @@ class PatientBookingFlowTests(TestCase):
                     self.assertEqual(dup_resp.status_code, 200)
                     self.assertIn("error", dup_resp.context)
 
+            for slot in removed_slots:
+                with self.subTest(removed=slot):
+                    resp = self.client.post(
+                        reverse("patient_info"),
+                        self._valid_post_payload(
+                            preferred_date="2026-11-16",
+                            preferred_time=slot,
+                        ),
+                    )
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertIn("error", resp.context)
+
         api_data = self.client.get(reverse("booked_slots_api"), {"date": "2026-11-16"}).json()
-        self.assertEqual(api_data["booked_slots"], list(target_slots))
-        self.assertEqual(mock_send_mail.call_count, len(target_slots))
+        self.assertEqual(api_data["booked_slots"], list(bookable_slots))
+        self.assertEqual(mock_send_mail.call_count, len(bookable_slots))
         mock_network.assert_not_called()
 
     def test_model_clean_validates_new_rows_without_breaking_legacy_edits(self):
@@ -440,7 +452,7 @@ class SeoAndTemplateTests(TestCase):
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class ManualWhatsAppReleaseTests(TestCase):
-    def payload(self, slot="8:00 AM - 8:30 AM"):
+    def payload(self, slot="10:00 AM - 10:30 AM"):
         return {
             "full_name": "Audit & Test", "age": "28", "gender": "Male",
             "phone": "9000000000", "preferred_date": "2026-11-16",
@@ -466,8 +478,8 @@ class ManualWhatsAppReleaseTests(TestCase):
                 page = self.client.get(response.url)
                 self.assertContains(page, "Send via WhatsApp (+91 9848204278)")
                 self.assertContains(page, 'target="_blank"')
-        self.assertEqual(PatientBooking.objects.count(), 24)
-        self.assertEqual(len(mail.outbox), 24)
+        self.assertEqual(PatientBooking.objects.count(), 19)
+        self.assertEqual(len(mail.outbox), 19)
         for message in mail.outbox:
             self.assertEqual(message.to, ["narenultrasound@gmail.com"])
             self.assertEqual(message.subject, "New Patient Appointment Booking")

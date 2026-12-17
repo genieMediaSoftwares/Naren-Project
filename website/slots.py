@@ -6,12 +6,11 @@ CLINIC_OPEN_MINUTES = 8 * 60   # 8:00 AM
 CLINIC_CLOSE_MINUTES = 20 * 60  # 8:00 PM
 SLOT_INTERVAL_MINUTES = 30
 
-# Canonical 30-minute appointment slots (Monday to Saturday, 8:00 AM - 8:00 PM clinic hours).
+# Canonical 30-minute appointment slots (Monday to Saturday).
+# Clinic working hours remain 8:00 AM - 8:00 PM, but online booking is offered
+# for the 10:00 AM - 7:30 PM window: first slot 10:00 AM - 10:30 AM, last slot
+# 7:00 PM - 7:30 PM (19 bookable slots).
 APPOINTMENT_SLOT_SPECS = (
-    ("8:00 AM - 8:30 AM", 8 * 60, 8 * 60 + 30),
-    ("8:30 AM - 9:00 AM", 8 * 60 + 30, 9 * 60),
-    ("9:00 AM - 9:30 AM", 9 * 60, 9 * 60 + 30),
-    ("9:30 AM - 10:00 AM", 9 * 60 + 30, 10 * 60),
     ("10:00 AM - 10:30 AM", 10 * 60, 10 * 60 + 30),
     ("10:30 AM - 11:00 AM", 10 * 60 + 30, 11 * 60),
     ("11:00 AM - 11:30 AM", 11 * 60, 11 * 60 + 30),
@@ -31,7 +30,6 @@ APPOINTMENT_SLOT_SPECS = (
     ("6:00 PM - 6:30 PM", 18 * 60, 18 * 60 + 30),
     ("6:30 PM - 7:00 PM", 18 * 60 + 30, 19 * 60),
     ("7:00 PM - 7:30 PM", 19 * 60, 19 * 60 + 30),
-    ("7:30 PM - 8:00 PM", 19 * 60 + 30, 20 * 60),
 )
 
 APPOINTMENT_TIME_SLOTS = tuple(label for label, _, _ in APPOINTMENT_SLOT_SPECS)
